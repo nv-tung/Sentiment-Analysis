@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import csv
 import sys
+import time
 from pathlib import Path
 
 from .train import SRC_DIR, TrainingConfig, train_and_evaluate
@@ -22,7 +23,6 @@ def run_all(
     lr: float = 2e-5,
     max_length: int = 256,
     patience: int = 2,
-    class_weight_mode: str = "none",
     seed: int = 42,
     results_dir: str = "results",
     predictions_dir: str = "results/phobert",
@@ -31,6 +31,7 @@ def run_all(
     """Run PhoBERT across requested modes and write a comparison CSV."""
     summaries = []
     for mode in modes:
+        t0 = time.perf_counter()
         cfg = TrainingConfig(
             mode=mode,
             epochs=epochs,
@@ -38,13 +39,14 @@ def run_all(
             learning_rate=lr,
             max_length=max_length,
             patience=patience,
-            class_weight_mode=class_weight_mode,
             seed=seed,
             results_dir=results_dir,
             predictions_dir=predictions_dir,
             device=device,
         )
-        summaries.append(train_and_evaluate(cfg))
+        s = train_and_evaluate(cfg)
+        s["elapsed_seconds"] = round(time.perf_counter() - t0, 2)
+        summaries.append(s)
 
     comparison_path = Path(predictions_dir) / "phobert_segmentation_comparison.csv"
     comparison_path.parent.mkdir(parents=True, exist_ok=True)
@@ -71,7 +73,7 @@ def run_all(
                     "mode": s["config"]["mode"],
                     "text_column": s["text_column"],
                     "best_epoch": s["best_epoch"],
-                    "dev_macro_f1": s["dev_metrics"]["macro_f1"],
+                    "dev_macro_f1": s["dev_metrics"],       # dev_metrics is the best macro_f1 float
                     "test_accuracy": s["test_metrics"]["accuracy"],
                     "test_macro_f1": s["test_metrics"]["macro_f1"],
                     "test_f1_negative": s["test_metrics"]["f1_negative"],
@@ -95,7 +97,6 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--lr", type=float, default=2e-5)
     parser.add_argument("--max-length", type=int, default=256)
     parser.add_argument("--patience", type=int, default=2)
-    parser.add_argument("--class-weight-mode", choices=["none", "inverse", "sqrt_inv"], default="none")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--results-dir", default="results")
     parser.add_argument("--predictions-dir", default="results/phobert")
@@ -109,7 +110,6 @@ def main(argv: list[str] | None = None) -> None:
         lr=args.lr,
         max_length=args.max_length,
         patience=args.patience,
-        class_weight_mode=args.class_weight_mode,
         seed=args.seed,
         results_dir=args.results_dir,
         predictions_dir=args.predictions_dir,

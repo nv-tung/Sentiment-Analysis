@@ -14,7 +14,6 @@ import numpy as np
 import pandas as pd
 import torch
 from transformers import (
-    DataCollatorWithPadding,
     EarlyStoppingCallback,
     Trainer,
     TrainingArguments,
@@ -24,6 +23,7 @@ from .dataset import (
     LABEL_NAMES,
     NUM_LABELS,
     PhoBERTSentimentDataset,
+    build_collate_fn,
     load_split_dataframe,
     resolve_text_column,
 )
@@ -39,7 +39,7 @@ SRC_DIR = Path(__file__).resolve().parents[1]
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-from evaluate import evaluate as shared_evaluate  # noqa: E402
+from evaluate import evaluate as shared_evaluate  # noqa: E402  # shortcut: assumes 'evaluate' pkg not installed
 
 
 @dataclass
@@ -162,8 +162,14 @@ def train_and_evaluate(
     dev_ds   = make_ds(dev_df)
     test_ds  = make_ds(test_df)
 
-    # DataCollatorWithPadding tự động pad động từng batch và tạo attention_mask.
-    data_collator = DataCollatorWithPadding(tokenizer=tokenizer, padding=True)
+    # build_collate_fn pads động từng batch và tương thích TokenizedSample.__getitem__.
+    # Wrapper loại bỏ key 'ids' (string list) trước khi Trainer truyền batch vào model.
+    _base_collate = build_collate_fn(tokenizer.pad_token_id)
+
+    def data_collator(batch):
+        out = _base_collate(batch)
+        out.pop("ids", None)
+        return out
 
     # ── 4. TrainingArguments ─────────────────────────────────────────────────
     output_dir = Path(config.models_dir) / run_name
@@ -244,7 +250,8 @@ def train_and_evaluate(
     test_pred_output  = trainer.predict(test_ds)
     test_logits       = test_pred_output.predictions        # (N, 3)
     test_labels_true  = test_pred_output.label_ids.tolist()
-    test_probs        = torch.softmax(torch.tensor(test_logits, dtype=torch.float32), dim=-1).numpy()
+    with torch.no_grad():
+        test_probs    = torch.softmax(torch.tensor(test_logits, dtype=torch.float32), dim=-1).numpy()
     test_preds        = test_probs.argmax(axis=1).tolist()
 
     test_metrics = shared_evaluate(
@@ -257,9 +264,10 @@ def train_and_evaluate(
 
     # ── 9. Lưu dự đoán chi tiết (kèm xác suất) ─────────────────────────────
     dev_pred_output = trainer.predict(dev_ds)
-    dev_probs = torch.softmax(
-        torch.tensor(dev_pred_output.predictions, dtype=torch.float32), dim=-1
-    ).numpy()
+    with torch.no_grad():
+        dev_probs = torch.softmax(
+            torch.tensor(dev_pred_output.predictions, dtype=torch.float32), dim=-1
+        ).numpy()
     dev_preds = dev_probs.argmax(axis=1).tolist()
 
     preds_dir = Path(config.predictions_dir)
@@ -281,13 +289,21 @@ def train_and_evaluate(
     )
 
     # ── 10. Tóm tắt run ──────────────────────────────────────────────────────
-    best_epoch = getattr(trainer.state, "best_model_checkpoint", None)
+    best_checkpoint = getattr(trainer.state, "best_model_checkpoint", None)
+    # trainer.state.best_metric là giá trị macro_f1 tốt nhất (float)
+    # trainer.state.epoch là epoch cuối; best_epoch lấy từ log_history
+    best_log = next(
+        (r for r in reversed(trainer.state.log_history)
+         if r.get("eval_macro_f1") == trainer.state.best_metric),
+        None,
+    )
+    best_epoch = best_log.get("epoch") if best_log else trainer.state.epoch
     summary = {
         "run_name":        run_name,
         "text_column":     text_col,
         "device":          str(device),
-        "best_epoch":      trainer.state.epoch,
-        "best_checkpoint": str(best_epoch),
+        "best_epoch":      best_epoch,
+        "best_checkpoint": str(best_checkpoint),
         "config":          asdict(config),
         "dev_metrics":     trainer.state.best_metric,
         "test_metrics":    test_metrics,

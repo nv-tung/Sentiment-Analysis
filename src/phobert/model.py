@@ -23,7 +23,7 @@ def load_phobert_tokenizer(model_name_or_path: str = DEFAULT_PRETRAINED_NAME) ->
     """Load the Hugging Face tokenizer for PhoBERT or a saved checkpoint."""
     from transformers import AutoTokenizer
 
-    return AutoTokenizer.from_pretrained(model_name_or_path, use_fast=False)
+    return AutoTokenizer.from_pretrained(model_name_or_path)
 
 
 def load_phobert_model(
@@ -66,6 +66,7 @@ def forward_batch(
     outputs = model(
         input_ids=input_ids,
         attention_mask=attention_mask,
+        labels=labels,
         output_attentions=output_attentions,
     )
     attentions = getattr(outputs, "attentions", None) if output_attentions else None

@@ -53,6 +53,8 @@ def evaluate(y_true, y_pred, model_name="model", save_dir=None, show_plot=True):
     if not show_plot:
         matplotlib.use("Agg")
     import matplotlib.pyplot as plt
+    if not show_plot:
+        plt.switch_backend("Agg")
 
     y_true, y_pred = np.asarray(y_true), np.asarray(y_pred)
     metrics = compute_metrics(y_true, y_pred)

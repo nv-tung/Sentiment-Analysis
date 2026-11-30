@@ -14,25 +14,33 @@ import numpy as np
 import pandas as pd
 import torch
 
-from .dataset import LABEL_NAMES, PhoBERTSentimentDataset
+from .dataset import LABEL_NAMES, PhoBERTSentimentDataset, build_collate_fn
 from .model import load_phobert_model, load_phobert_tokenizer, resolve_device
 
 
-def _build_inference_trainer(model, tokenizer, eval_batch_size: int = 64):
+def _build_inference_trainer(model, tokenizer, eval_batch_size: int = 64, device: torch.device | None = None):
     """Tạo Trainer ở chế độ inference (không train_dataset, không compute_metrics)."""
-    from transformers import DataCollatorWithPadding, Trainer, TrainingArguments
+    from transformers import Trainer, TrainingArguments
 
+    use_cpu = (device.type == "cpu") if device is not None else (not torch.cuda.is_available())
     args = TrainingArguments(
         output_dir="tmp_predict",
         per_device_eval_batch_size=eval_batch_size,
         dataloader_drop_last=False,
-        no_cuda=not torch.cuda.is_available(),
+        use_cpu=use_cpu,
         report_to="none",
     )
+    _base_collate = build_collate_fn(tokenizer.pad_token_id)
+
+    def data_collator(batch):
+        out = _base_collate(batch)
+        out.pop("ids", None)
+        return out
+
     return Trainer(
         model=model,
         args=args,
-        data_collator=DataCollatorWithPadding(tokenizer=tokenizer, padding=True),
+        data_collator=data_collator,
     )
 
 
@@ -43,7 +51,11 @@ def predict_texts(
     batch_size: int = 64,
     device: str = "auto",
 ) -> list[dict[str, Any]]:
-    """Dự đoán cảm xúc cho danh sách câu. Trả về nhãn và xác suất 3 lớp."""
+    """Dự đoán cảm xúc cho danh sách câu. Trả về nhãn và xác suất 3 lớp.
+
+    Lưu ý: Nếu checkpoint được fine-tune ở chế độ `segmented`, `texts` đầu vào
+    phải được tách từ tiếng Việt trước (nối từ ghép bằng dấu `_`, ví dụ VnCoreNLP).
+    """
     if not texts:
         return []
 
@@ -51,6 +63,7 @@ def predict_texts(
     model     = load_phobert_model(str(checkpoint_dir))
     dev       = resolve_device(device)
     model.to(dev)
+    model.eval()
 
     # Tạo dataset tạm (labels giả = 0, không dùng để tính metric)
     ds = PhoBERTSentimentDataset(
@@ -61,12 +74,13 @@ def predict_texts(
         max_length=max_length,
     )
 
-    trainer = _build_inference_trainer(model, tokenizer, eval_batch_size=batch_size)
+    trainer = _build_inference_trainer(model, tokenizer, eval_batch_size=batch_size, device=dev)
     pred_output = trainer.predict(ds)
 
-    probs = torch.softmax(
-        torch.tensor(pred_output.predictions, dtype=torch.float32), dim=-1
-    ).numpy()
+    with torch.no_grad():
+        probs = torch.softmax(
+            torch.tensor(pred_output.predictions, dtype=torch.float32), dim=-1
+        ).numpy()
 
     results = []
     for i, (text, prob_vec) in enumerate(zip(texts, probs)):
