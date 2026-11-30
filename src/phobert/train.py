@@ -82,6 +82,7 @@ class TrainingConfig:
     seed: int = 42
     use_amp: bool = True          # fp16 khi có GPU
     device: str = "auto"
+    class_weight_mode: str = "none"  # "none" | "inverse" | "sqrt_inv"
 
     def resolved_run_name(self) -> str:
         return self.run_name or f"phobert_{self.mode}"
@@ -119,6 +120,38 @@ def _save_predictions_csv(
         )
     merged.to_csv(output_path, index=False, encoding="utf-8")
     return output_path
+
+
+# ---------------------------------------------------------------------------
+# Weighted loss trainer (dùng khi class_weight_mode != "none")
+# ---------------------------------------------------------------------------
+
+def _compute_class_weights(labels: list[int], mode: str, num_classes: int, device) -> torch.Tensor:
+    counts = np.bincount(labels, minlength=num_classes).astype(float)
+    counts = np.where(counts == 0, 1, counts)       # tránh chia 0
+    if mode == "inverse":
+        w = 1.0 / counts
+    else:  # sqrt_inv
+        w = 1.0 / np.sqrt(counts)
+    w = w / w.sum() * num_classes                   # normalize để tổng = num_classes
+    return torch.tensor(w, dtype=torch.float32, device=device)
+
+
+class WeightedTrainer(Trainer):
+    """HF Trainer dùng CrossEntropyLoss với class weights tính từ tập train."""
+
+    def __init__(self, *args, class_weights: torch.Tensor, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._class_weights = class_weights
+
+    def compute_loss(self, model, inputs, return_outputs=False, **kwargs):
+        labels = inputs.pop("labels")
+        outputs = model(**inputs)
+        logits = outputs.logits
+        loss = torch.nn.functional.cross_entropy(
+            logits, labels, weight=self._class_weights.to(logits.device)
+        )
+        return (loss, outputs) if return_outputs else loss
 
 
 # ---------------------------------------------------------------------------
@@ -214,7 +247,16 @@ def train_and_evaluate(
     training_args = TrainingArguments(**ta_kwargs)
 
     # ── 5. Trainer ───────────────────────────────────────────────────────────
-    trainer = Trainer(
+    trainer_cls = Trainer
+    trainer_kwargs: dict[str, Any] = {}
+    if config.class_weight_mode != "none":
+        cw = _compute_class_weights(
+            train_df["sentiment"].tolist(), config.class_weight_mode, NUM_LABELS, device
+        )
+        trainer_cls = WeightedTrainer
+        trainer_kwargs["class_weights"] = cw
+
+    trainer = trainer_cls(
         model=model,
         args=training_args,
         train_dataset=train_ds,
@@ -222,11 +264,18 @@ def train_and_evaluate(
         data_collator=data_collator,
         compute_metrics=hf_compute_metrics,
         callbacks=[EarlyStoppingCallback(early_stopping_patience=config.patience)],
+        **trainer_kwargs,
     )
 
     # ── 6. Huấn luyện ───────────────────────────────────────────────────────
     print(f"[{run_name}] device={device} fp16={fp16_on} text_col={text_col}")
     trainer.train()
+
+    # Lưu checkpoint hoàn chỉnh kèm tokenizer ra thư mục output_dir gốc
+    if hasattr(trainer, "save_model"):
+        trainer.save_model(str(output_dir))
+    if hasattr(tokenizer, "save_pretrained"):
+        tokenizer.save_pretrained(str(output_dir))
 
     # ── 7. Lưu training curves ra CSV ────────────────────────────────────────
     history = trainer.state.log_history
@@ -356,6 +405,7 @@ def parse_args(argv: list[str] | None = None) -> TrainingConfig:
     p.add_argument("--warmup-ratio",  type=float, default=0.1)
     p.add_argument("--max-grad-norm", type=float, default=1.0)
     p.add_argument("--dropout",       type=float, default=None)
+    p.add_argument("--class-weight-mode", choices=["none", "inverse", "sqrt_inv"], default="none")
     p.add_argument("--seed",          type=int, default=42)
     p.add_argument("--no-amp",        action="store_true")
     p.add_argument("--device",        default="auto")
@@ -370,6 +420,7 @@ def parse_args(argv: list[str] | None = None) -> TrainingConfig:
         eval_batch_size=a.eval_batch_size, epochs=a.epochs, patience=a.patience,
         learning_rate=a.lr, weight_decay=a.weight_decay, warmup_ratio=a.warmup_ratio,
         max_grad_norm=a.max_grad_norm, classifier_dropout=a.dropout,
+        class_weight_mode=a.class_weight_mode,
         seed=a.seed, use_amp=not a.no_amp, device=a.device,
     )
 

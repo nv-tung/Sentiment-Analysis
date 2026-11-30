@@ -59,9 +59,21 @@ def predict_texts(
     if not texts:
         return []
 
-    tokenizer = load_phobert_tokenizer(str(checkpoint_dir))
-    model     = load_phobert_model(str(checkpoint_dir))
-    dev       = resolve_device(device)
+    ckpt_path = Path(checkpoint_dir)
+    # Nếu người dùng truyền vào thư mục cha chứa checkpoint-* mà không có model.safetensors trực tiếp
+    if ckpt_path.is_dir() and not (ckpt_path / "model.safetensors").is_file() and not (ckpt_path / "pytorch_model.bin").is_file():
+        sub_ckpts = sorted(ckpt_path.glob("checkpoint-*"), key=lambda p: p.stat().st_mtime, reverse=True)
+        if sub_ckpts:
+            ckpt_path = sub_ckpts[0]
+
+    # Thử load tokenizer từ checkpoint, nếu checkpoint không lưu kèm tokenizer thì load từ base pretrained
+    try:
+        tokenizer = load_phobert_tokenizer(str(ckpt_path))
+    except Exception:
+        tokenizer = load_phobert_tokenizer()
+
+    model = load_phobert_model(str(ckpt_path))
+    dev   = resolve_device(device)
     model.to(dev)
     model.eval()
 
