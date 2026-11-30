@@ -143,8 +143,39 @@ Mọi khoảng đều chứa 0: trên văn bản có dấu của VSFC, teencode 
 ## Cài đặt
 
 ```
-pip install datasets==2.19.0 py_vncorenlp scikit-learn pandas matplotlib seaborn
+pip install -r requirements.txt
 ```
 
 `py_vncorenlp` cần Java. Mô hình VnCoreNLP tải về thư mục `vncorenlp_fresh/` (đã bỏ qua trong git).
 Mỗi phiên Python chỉ khởi động VnCoreNLP được một lần; nếu gặp lỗi `VM is already running`, hãy khởi động lại phiên rồi chạy lại.
+
+## PhoBERT (`vinai/phobert-base`)
+
+Mã nguồn nằm trong `src/phobert/` (tương thích trực tiếp với `src/evaluate.py`):
+
+- Chạy cả 2 chế độ **có tách từ** (`phobert_segmented`) và **không tách từ** (`phobert_raw`):
+
+```bash
+python -m src.phobert.run_experiments --modes segmented raw --epochs 5 --batch-size 32 --lr 2e-5
+```
+
+- Chạy riêng một cấu hình (ví dụ thử class weights `sqrt_inv` cho lớp `neutral`):
+
+```bash
+python -m src.phobert.train --mode segmented --class-weight-mode sqrt_inv
+```
+
+- Dự đoán câu đơn (trả về nhãn kèm xác suất 3 lớp) từ checkpoint đã lưu:
+
+```bash
+python -m src.phobert.predict --checkpoint models/phobert_segmented --text "giảng_viên dạy rất nhiệt_tình"
+```
+
+- Hoặc chạy trên Google Colab T4 GPU bằng notebook `notebooks/phobert_experiments.ipynb`.
+- Kết quả chuẩn hóa lưu ở `results/phobert_*_metrics.json` & `results/phobert_*_cm.png`; dự đoán chi tiết từng câu lưu ở `results/phobert/phobert_*_test_predictions.csv`; log huấn luyện (TensorBoard + CSV) lưu ở `logs/phobert_*/`.
+- Chạy unit test offline cho PhoBERT:
+
+```bash
+python -m unittest discover -s tests/phobert -v
+```
+
