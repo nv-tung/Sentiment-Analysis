@@ -1,0 +1,50 @@
+{
+  "run_name": "phobert_segmented",
+  "text_column": "segmented_sentence",
+  "device": "cuda",
+  "best_epoch": 2.0,
+  "best_checkpoint": "models/phobert_segmented/checkpoint-716",
+  "config": {
+    "mode": "segmented",
+    "text_column": null,
+    "run_name": null,
+    "pretrained_name": "vinai/phobert-base",
+    "train_path": "data/train_segmented.csv",
+    "dev_path": "data/dev_segmented.csv",
+    "test_path": "data/test_segmented.csv",
+    "results_dir": "results",
+    "predictions_dir": "results/phobert",
+    "models_dir": "models",
+    "logs_dir": "logs",
+    "max_length": 256,
+    "batch_size": 32,
+    "eval_batch_size": 64,
+    "epochs": 5,
+    "patience": 2,
+    "learning_rate": 2e-05,
+    "weight_decay": 0.01,
+    "warmup_ratio": 0.1,
+    "max_grad_norm": 1.0,
+    "classifier_dropout": null,
+    "seed": 42,
+    "use_amp": true,
+    "device": "auto"
+  },
+  "dev_metrics": 0.8597741648680324,
+  "test_metrics": {
+    "accuracy": 0.9390397978521794,
+    "macro_f1": 0.8236572660430523,
+    "weighted_f1": 0.9351549322059812,
+    "f1_negative": 0.9554627696590118,
+    "f1_neutral": 0.5588235294117647,
+    "f1_positive": 0.9566854990583804
+  },
+  "artifacts": {
+    "checkpoint_dir": "models/phobert_segmented",
+    "curves_csv": "logs/phobert_segmented/training_curves.csv",
+    "dev_predictions_csv": "results/phobert/phobert_segmented_dev_predictions.csv",
+    "test_predictions_csv": "results/phobert/phobert_segmented_test_predictions.csv",
+    "metrics_json": "results/phobert_segmented_metrics.json",
+    "confusion_matrix_png": "results/phobert_segmented_cm.png"
+  }
+}
