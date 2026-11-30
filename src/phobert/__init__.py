@@ -15,7 +15,6 @@ from .model import (
     load_phobert_tokenizer,
     resolve_device,
 )
-from .train import TrainingConfig, train_and_evaluate
 
 __all__ = [
     "LABEL_NAMES",
@@ -32,3 +31,11 @@ __all__ = [
     "resolve_device",
     "train_and_evaluate",
 ]
+
+
+def __getattr__(name: str):
+    """Lazy-import train symbols so `python -m src.phobert.train` avoids RuntimeWarning."""
+    if name in ("TrainingConfig", "train_and_evaluate"):
+        from .train import TrainingConfig, train_and_evaluate
+        return TrainingConfig if name == "TrainingConfig" else train_and_evaluate
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

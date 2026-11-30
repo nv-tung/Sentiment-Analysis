@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import argparse
 import csv
+import inspect
 import json
+import math
+import os
 import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -176,37 +179,39 @@ def train_and_evaluate(
     log_dir    = Path(config.logs_dir) / run_name
     fp16_on    = bool(config.use_amp and device.type == "cuda")
 
-    training_args = TrainingArguments(
-        # Thư mục lưu checkpoint
-        output_dir=str(output_dir),
-        overwrite_output_dir=True,
+    # Tương thích cả transformers 4.x và 5.x (5.x bỏ overwrite_output_dir, logging_dir, warmup_ratio)
+    os.environ["TENSORBOARD_LOGGING_DIR"] = str(log_dir)
+    steps_per_epoch = max(1, math.ceil(len(train_ds) / config.batch_size))
+    warmup_steps = max(0, int(steps_per_epoch * config.epochs * config.warmup_ratio))
 
-        # Siêu tham số
-        num_train_epochs=config.epochs,
-        per_device_train_batch_size=config.batch_size,
-        per_device_eval_batch_size=config.eval_batch_size,
-        learning_rate=config.learning_rate,
-        weight_decay=config.weight_decay,
-        warmup_ratio=config.warmup_ratio,
-        max_grad_norm=config.max_grad_norm,
-        fp16=fp16_on,
-        seed=config.seed,
+    ta_params = inspect.signature(TrainingArguments.__init__).parameters
+    ta_kwargs: dict[str, Any] = {
+        "output_dir": str(output_dir),
+        "num_train_epochs": config.epochs,
+        "per_device_train_batch_size": config.batch_size,
+        "per_device_eval_batch_size": config.eval_batch_size,
+        "learning_rate": config.learning_rate,
+        "weight_decay": config.weight_decay,
+        "warmup_steps": warmup_steps,
+        "max_grad_norm": config.max_grad_norm,
+        "fp16": fp16_on,
+        "use_cpu": device.type == "cpu",
+        "seed": config.seed,
+        "eval_strategy": "epoch",
+        "save_strategy": "epoch",
+        "load_best_model_at_end": True,
+        "metric_for_best_model": "macro_f1",
+        "greater_is_better": True,
+        "save_total_limit": 1,
+        "logging_steps": 50,
+        "report_to": "tensorboard",
+    }
+    if "overwrite_output_dir" in ta_params:
+        ta_kwargs["overwrite_output_dir"] = True
+    if "logging_dir" in ta_params:
+        ta_kwargs["logging_dir"] = str(log_dir)
 
-        # Đánh giá & lưu sau mỗi epoch
-        eval_strategy="epoch",
-        save_strategy="epoch",
-
-        # Giữ checkpoint tốt nhất theo macro_f1 trên tập dev
-        load_best_model_at_end=True,
-        metric_for_best_model="macro_f1",
-        greater_is_better=True,
-        save_total_limit=1,
-
-        # Log
-        logging_dir=str(log_dir),
-        logging_steps=50,
-        report_to="tensorboard",
-    )
+    training_args = TrainingArguments(**ta_kwargs)
 
     # ── 5. Trainer ───────────────────────────────────────────────────────────
     trainer = Trainer(
