@@ -23,7 +23,12 @@ def load_phobert_tokenizer(model_name_or_path: str = DEFAULT_PRETRAINED_NAME) ->
     """Load the Hugging Face tokenizer for PhoBERT or a saved checkpoint."""
     from transformers import AutoTokenizer
 
-    return AutoTokenizer.from_pretrained(model_name_or_path)
+    try:
+        # Thử load fast tokenizer trước (nếu môi trường có sentencepiece / tokenizer.json)
+        return AutoTokenizer.from_pretrained(model_name_or_path, use_fast=True)
+    except Exception:
+        # Fallback về slow tokenizer ổn định của PhoBERT
+        return AutoTokenizer.from_pretrained(model_name_or_path, use_fast=False)
 
 
 def load_phobert_model(
