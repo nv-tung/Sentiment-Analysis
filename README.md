@@ -24,6 +24,23 @@ Dữ liệu chính: **UIT-VSFC** (phản hồi sinh viên), dùng đúng split g
 | `clean_sentence` | Câu đã làm sạch, **chưa tách từ** (dùng cho chế độ "không tách từ") |
 | `segmented_sentence` | Câu đã làm sạch **và tách từ** VnCoreNLP, từ ghép nối bằng `_` (dùng cho chế độ "có tách từ", và cho PhoBERT) |
 
+### Các bản test cho phần mở rộng (để B và C chấm mô hình của mình)
+
+| File (thư mục `data/`) | Cột | Dùng để |
+|---|---|---|
+| `test_unaccented.csv` | `id`, `sentiment`, `sentence_khong_dau`, `clean_khong_dau_khong_tudien`, `segmented_khong_dau_khong_tudien`, `clean_khong_dau_co_tudien`, `segmented_khong_dau_co_tudien` | Đo mức giảm điểm khi văn bản không dấu |
+| `test_no_teencode.csv` | `id`, `sentiment`, `clean_khong_teencode`, `segmented_khong_teencode` | Đo ảnh hưởng của bước chuẩn hóa teencode |
+
+Thứ tự dòng và cột `id` giống hệt `test_segmented.csv`.
+
+### Ghi chú từ bước khám phá dữ liệu
+
+- Không có câu nào của dev hoặc test trùng nguyên văn với train (không rò rỉ dữ liệu).
+- Train có 1 câu bị lặp với 2 nhãn mâu thuẫn, và 21 câu chỉ có 1 đến 2 từ; nhóm giữ nguyên, không xóa.
+- Độ dài câu (số từ, tách theo khoảng trắng): trung bình 14,3, dài nhất 159; 95% số câu ≤ 33 từ, 99% ≤ 52 từ.
+  Gợi ý `max_len` cho BiLSTM: khoảng 40 đến 60 (sau tách từ, câu ngắn hơn vì từ ghép được nối lại).
+- Hình EDA: `results/figures/eda_label_distribution.png`, `results/figures/eda_sentence_length.png`.
+
 ### Phân bố nhãn (rất lệch)
 
 | Tập | negative (0) | neutral (1) | positive (2) |
@@ -124,7 +141,7 @@ Khoảng tin cậy 95% lấy từ 1000 lần lấy mẫu lại tập test.
 | Cấu hình | Không teencode | Có teencode | Chênh lệch (khoảng tin cậy 95%) |
 |---|---|---|---|
 | segmented_uni | 0,7121 | 0,7111 | −0,0010 [−0,0055; +0,0040] |
-| segmented_bi | 0,7097 | 0,7145 | +0,0048 [−0,0089; +0,0195] |
+| segmented_bi | 0,7098 | 0,7145 | +0,0048 [−0,0089; +0,0195] |
 | raw_uni | 0,7243 | 0,7242 | −0,0001 [−0,0080; +0,0070] |
 | raw_bi | 0,7179 | 0,7174 | −0,0004 [−0,0086; +0,0077] |
 
@@ -139,11 +156,22 @@ Mọi khoảng đều chứa 0: trên văn bản có dấu của VSFC, teencode 
 | `unaccented_drop.csv` | Bảng văn bản không dấu |
 | `augmented_unaccented.csv` | Bảng huấn luyện thêm bản không dấu |
 | `teencode_effect.csv` | Bảng ảnh hưởng của teencode |
+| `tfidf_lr_test_predictions.csv` | Dự đoán từng câu test của 4 cấu hình (cho phân tích lỗi) |
+| `figures/` | Hình EDA cho báo cáo |
+
+## Chạy lại toàn bộ: `notebooks/uit_vsfc_notebook.ipynb`
+
+Notebook chia theo mục (mục lục ở ô đầu tiên): cài đặt, tải dữ liệu, EDA, làm sạch, tách từ và xuất CSV,
+baseline, thí nghiệm 2×2, không dấu, tăng cường, teencode, xuất dự đoán, tổng hợp.
+
+- Chạy được trên Colab hoặc ngay trong repo. Nếu chưa có repo, ô cấu hình ở mục 0 tự clone về một lần.
+- Muốn bỏ qua phần chuẩn bị dữ liệu: chạy mục 0, các ô định nghĩa hàm ở mục 2.4 và 3.1, ô 4.1 (VnCoreNLP), rồi chạy từ mục 5.
+- Notebook in phiên bản scikit-learn ở mục 0; các số trong README được tạo bằng scikit-learn 1.6.1 (Google Colab); phiên bản khác có thể làm kết quả lệch nhẹ (vài phần nghìn macro-F1).
 
 ## Cài đặt
 
 ```
-pip install datasets==2.19.0 py_vncorenlp scikit-learn pandas matplotlib seaborn
+pip install -r requirements.txt
 ```
 
 `py_vncorenlp` cần Java. Mô hình VnCoreNLP tải về thư mục `vncorenlp_fresh/` (đã bỏ qua trong git).
