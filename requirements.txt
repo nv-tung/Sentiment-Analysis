@@ -1,2 +1,7 @@
 datasets==2.19.0
 py_vncorenlp
+scikit-learn
+pandas
+numpy
+matplotlib
+seaborn
