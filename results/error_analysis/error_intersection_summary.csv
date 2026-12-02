@@ -1,0 +1,6 @@
+group,description,count,percentage
+all_correct,Cả 3 mô hình đều đúng,2603,82.22
+phobert_only_correct,"PhoBERT đúng, TF-IDF & BiLSTM đều sai",112,3.54
+phobert_plus_one_correct,PhoBERT đúng + 1 trong 2 mô hình kia đúng,260,8.21
+phobert_wrong_ab_correct,"PhoBERT sai, TF-IDF hoặc BiLSTM đúng",65,2.05
+all_wrong,Cả 3 mô hình đều sai,126,3.98
