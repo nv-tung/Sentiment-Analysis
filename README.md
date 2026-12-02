@@ -179,7 +179,14 @@ Mỗi phiên Python chỉ khởi động VnCoreNLP được một lần; nếu g
 
 ## PhoBERT (`vinai/phobert-base`)
 
-Mã nguồn nằm trong `src/phobert/` (tương thích trực tiếp với `src/evaluate.py`):
+Mã nguồn nằm trong `src/phobert/` (tương thích trực tiếp với `src/evaluate.py`).
+
+### Cấu hình chính
+- Fine-tune `vinai/phobert-base` bằng Hugging Face `Trainer` với 2 chế độ: **có tách từ** (`segmented`, cột `segmented_sentence`) và **không tách từ** (`raw`, cột `clean_sentence`).
+- Siêu tham số mặc định: `max_length=256`, `batch_size=32`, `lr=2e-5`, `epochs=5`, mixed precision (`fp16`), và **early stopping** theo `macro-F1` trên tập `dev` (`patience=2`).
+- Hỗ trợ `--class-weight-mode sqrt_inv` (dùng `WeightedTrainer` với `CrossEntropyLoss(weight=...)`) để xử lý mất cân bằng lớp `neutral`.
+
+### Lệnh chạy (từ thư mục gốc của repo)
 
 - Chạy cả 2 chế độ **có tách từ** (`phobert_segmented`) và **không tách từ** (`phobert_raw`):
 
@@ -199,11 +206,46 @@ python -m src.phobert.train --mode segmented --class-weight-mode sqrt_inv
 python -m src.phobert.predict --checkpoint models/phobert_segmented --text "giảng_viên dạy rất nhiệt_tình"
 ```
 
-- Hoặc chạy trên Google Colab T4 GPU bằng notebook `notebooks/phobert_experiments.ipynb`.
-- Kết quả chuẩn hóa lưu ở `results/phobert_*_metrics.json` & `results/phobert_*_cm.png`; dự đoán chi tiết từng câu lưu ở `results/phobert/phobert_*_test_predictions.csv`; log huấn luyện (TensorBoard + CSV) lưu ở `logs/phobert_*/`.
+- Hoặc chạy trên Google Colab / Kaggle GPU bằng notebook `notebooks/run_phobert.ipynb`.
 - Chạy unit test offline cho PhoBERT:
 
 ```bash
 python -m unittest discover -s tests/phobert -v
 ```
+
+### Kết quả trên tập `test` (UIT-VSFC, 3.166 câu)
+
+| Cấu hình | Accuracy | Macro-F1 | F1 negative | F1 neutral | F1 positive |
+|---|---|---|---|---|---|
+| `phobert_raw` (chuẩn) | 92,39% | 0,8056 | 0,9422 | 0,5302 | 0,9444 |
+| `phobert_segmented` (chuẩn) | 93,90% | 0,8237 | 0,9555 | 0,5588 | 0,9567 |
+| `phobert_raw` (`sqrt_inv`) | 92,39% | 0,8056 | 0,9422 | 0,5302 | 0,9444 |
+| `phobert_segmented` (`sqrt_inv`) | **93,97%** | **0,8392** | **0,9568** | **0,6047** | **0,9561** |
+
+### Vị trí lưu output
+- Kết quả chuẩn & `sqrt_inv`: `results/kaggle/phobert/` và `results/kaggle_class_weight_sqrt_inv/phobert/` (gồm `*_metrics.json`, `*_cm.png`, `*_test_predictions.csv`, `*_run_summary.json`).
+- Log huấn luyện (TensorBoard & `training_curves.csv`): `logs/phobert_*/`.
+- Thư mục trọng số `models/` được `.gitignore` bỏ qua để tránh đưa file nặng lên git.
+
+## Phân tích lỗi 3 mô hình & Trực quan hóa
+
+Mã nguồn tổ chức tách biệt trong `src/error_analysis/` và tổng hợp trực tiếp trong `notebooks/error_analysis.ipynb`:
+
+- `src/error_analysis/loader.py`: đọc & chuẩn hóa dự đoán của 3 mô hình đại diện (**TF-IDF + LR** `pred_raw_uni`, **BiLSTM**, **PhoBERT `sqrt_inv`**) về cùng DataFrame theo `id` (3.166 câu `test`).
+- `src/error_analysis/analyze.py`:
+  - Thống kê nhóm lỗi giao/hợp giữa 3 mô hình (cả 3 đúng, chỉ PhoBERT đúng, cả 3 sai, PhoBERT sai nhưng TF-IDF hoặc BiLSTM đúng).
+  - Phân tích sâu 167 câu lớp `neutral` (tỷ lệ nhầm sang `negative` vs `positive`, câu ngắn, từ khóa sắc thái).
+  - Lọc & đánh giá trên tập ứng viên câu mỉa mai / trái chiều (55 câu).
+- `src/error_analysis/visualize.py`:
+  - Vẽ Confusion Matrix cạnh nhau cho 3 mô hình, biểu đồ cột F1 theo từng lớp, biểu đồ phân rã lớp `neutral`.
+  - Vẽ **Attention map** lớp cuối `[CLS]` của PhoBERT (`output_attentions=True` từ `models/phobert_segmented/checkpoint-1429`) trên các câu tiêu biểu.
+
+### Lệnh chạy & đầu ra
+
+```bash
+python -c "import sys; sys.path.insert(0, 'src'); from error_analysis import load_merged_predictions, run_full_analysis, generate_all_figures; df = load_merged_predictions(); res = run_full_analysis(df); generate_all_figures(df, res)"
+```
+
+- Các bảng thống kê `.csv` lưu tại `results/error_analysis/` (`model_comparison_metrics.csv`, `error_intersection_summary.csv`, `err_*.csv`, `neutral_error_breakdown.csv`, `sarcasm_candidates.csv`, `sarcasm_model_performance.csv`).
+- Các hình ảnh `.png` (300 DPI) lưu tại `results/error_analysis/figures/` (`confusion_matrices_3models.png`, `f1_per_class_comparison.png`, `neutral_confusion_breakdown.png`, `phobert_attention_cases.png`).
 
