@@ -24,14 +24,15 @@ Dữ liệu chính: **UIT-VSFC** (phản hồi sinh viên), dùng đúng split g
 | `clean_sentence` | Câu đã làm sạch, **chưa tách từ** (dùng cho chế độ "không tách từ") |
 | `segmented_sentence` | Câu đã làm sạch **và tách từ** VnCoreNLP, từ ghép nối bằng `_` (dùng cho chế độ "có tách từ", và cho PhoBERT) |
 
-### Các bản test cho phần mở rộng (để B và C chấm mô hình của mình)
+### Các bản test cho phần mở rộng
 
-| File (thư mục `data/`) | Cột | Dùng để |
-|---|---|---|
-| `test_unaccented.csv` | `id`, `sentiment`, `sentence_khong_dau`, `clean_khong_dau_khong_tudien`, `segmented_khong_dau_khong_tudien`, `clean_khong_dau_co_tudien`, `segmented_khong_dau_co_tudien` | Đo mức giảm điểm khi văn bản không dấu |
-| `test_no_teencode.csv` | `id`, `sentiment`, `clean_khong_teencode`, `segmented_khong_teencode` | Đo ảnh hưởng của bước chuẩn hóa teencode |
+Khi chạy notebook, mục 9 và mục 11 tự tạo thêm 2 file trong `data/`
+(không đưa lên git vì nhóm chưa dùng đến):
 
-Thứ tự dòng và cột `id` giống hệt `test_segmented.csv`.
+- `test_unaccented.csv`: tập test đã bỏ dấu (có và không qua từ điển), dùng để đo mức giảm điểm khi văn bản không dấu.
+- `test_no_teencode.csv`: tập test không qua bước chuẩn hóa teencode.
+
+Thứ tự dòng và cột `id` giống hệt `test_segmented.csv`, nên có thể dùng để chấm thêm BiLSTM và PhoBERT nếu cần.
 
 ### Ghi chú từ bước khám phá dữ liệu
 
