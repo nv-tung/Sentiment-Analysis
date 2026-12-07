@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cảm xúc phản hồi sinh viên: TF-IDF, BiLSTM, PhoBERT</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="masthead">
+    <div class="wrap">
+      <p class="course">Học sâu, đề tài 6, bộ dữ liệu UIT-VSFC</p>
+      <h1>Phản hồi này đang khen hay chê?</h1>
+      <p class="lede">Nhập một câu nhận xét về môn học hoặc giảng viên. Ba mô hình của nhóm sẽ cùng chấm câu đó, và bạn thấy được câu đã được xử lý ra sao trước khi vào mô hình.</p>
+    </div>
+  </header>
+
+  <main class="wrap layout">
+    <section class="panel ask" aria-labelledby="ask-title">
+      <h2 id="ask-title">Câu cần chấm</h2>
+      <label for="text" class="sr-only">Câu nhận xét</label>
+      <textarea id="text" rows="4" maxlength="1000"
+        placeholder="Ví dụ: thầy nhiệt tình, nhưng dạy khó hiểu"></textarea>
+      <div class="row-between">
+        <span id="counter" class="hint">0 / 1000 ký tự</span>
+        <span class="hint">Ctrl + Enter để chấm</span>
+      </div>
+
+      <div class="examples" aria-label="Câu ví dụ">
+        <p class="hint">Thử nhanh:</p>
+        <div id="example-list" class="chips"></div>
+        <button type="button" id="random-btn" class="link-btn">Lấy một câu ngẫu nhiên trong tập test</button>
+      </div>
+
+      <fieldset class="models">
+        <legend>Mô hình tham gia chấm</legend>
+        <div id="model-list"></div>
+      </fieldset>
+
+      <label class="switch">
+        <input type="checkbox" id="accents">
+        <span class="switch-track" aria-hidden="true"></span>
+        <span>Bỏ dấu câu nhập trước khi chấm <span class="hint">(thử nghiệm văn bản không dấu)</span></span>
+      </label>
+
+      <button type="button" id="run-btn" class="primary">Chấm câu này</button>
+      <p id="error" class="error" role="alert" hidden></p>
+    </section>
+
+    <section class="panel verdict" aria-labelledby="verdict-title" aria-live="polite">
+      <div class="verdict-head">
+        <h2 id="verdict-title">Kết quả</h2>
+        <p id="truth" class="truth" hidden></p>
+      </div>
+
+      <div id="empty" class="empty">
+        <p>Chưa có câu nào được chấm. Chọn một câu ví dụ bên trái hoặc tự gõ một câu, rồi bấm <strong>Chấm câu này</strong>.</p>
+      </div>
+
+      <ol id="pipeline" class="pipeline" hidden>
+        <li><span class="step-name">Câu nhập</span><p id="p-input" class="step-text"></p></li>
+        <li><span class="step-name">Sau làm sạch</span><p id="p-clean" class="step-text"></p></li>
+        <li><span class="step-name">Sau tách từ (VnCoreNLP)</span><p id="p-seg" class="step-text tokens"></p></li>
+      </ol>
+
+      <div id="results" class="results"></div>
+      <p id="agreement" class="agreement" hidden></p>
+
+      <div class="legend" aria-hidden="true">
+        <span><i class="sw neg"></i>Tiêu cực</span>
+        <span><i class="sw neu"></i>Trung tính</span>
+        <span><i class="sw pos"></i>Tích cực</span>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap notes">
+    <h2>Ghi chú cho người xem</h2>
+    <ul>
+      <li><strong>Điểm Macro-F1 bên cạnh mỗi cấu hình</strong> là điểm trên 3.166 câu của tập test, lấy từ thư mục <code>results/</code> của nhóm. Đó là con số đánh giá mô hình; còn trang này chấm từng câu một.</li>
+      <li><strong>Vì sao PhoBERT không có đủ mọi cấu hình:</strong> mỗi cấu hình nặng khoảng 540MB, phải lưu trên Google Drive và nạp lại mỗi lần khởi động trang trên Colab miễn phí. Trang giữ bản tốt nhất (có tách từ và trọng số lớp sqrt_inv) và bản không tách từ để thấy tác dụng của tách từ. Bản có tách từ không trọng số chỉ khác bản tốt nhất ở trọng số lớp nên được bỏ; nếu được tải lên thì trang tự nhận.</li>
+      <li><strong>Giới hạn của BiLSTM trên trang này:</strong> khi huấn luyện, từ không có trong từ điển được tra nghĩa bằng file fastText khoảng 7GB. File đó quá nặng để đưa lên web, nên ở đây các từ lạ được coi là “không biết”. Những từ này được liệt kê dưới kết quả BiLSTM.</li>
+      <li><strong>PhoBERT trên trang là lần huấn luyện lại</strong> của người C, vì checkpoint của lần ghi trong báo cáo không còn lưu. Cùng cấu hình, mỗi lần huấn luyện cho kết quả lệch nhau một chút: bản tốt nhất đạt Macro-F1 0,8262 trên test (báo cáo: 0,8392), bản không tách từ đạt 0,8143 (báo cáo: 0,8056). Trang hiện điểm của chính mô hình đang chạy, kèm điểm trong báo cáo để đối chiếu.</li>
+      <li><strong>TF-IDF</strong> được huấn luyện lại từ tập train mỗi khi trang khởi động (vài giây), với đúng hệ số C của thí nghiệm 2×2.</li>
+    </ul>
+    <p id="status-line" class="hint"></p>
+  </footer>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
