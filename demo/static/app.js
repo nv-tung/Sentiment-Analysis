@@ -44,7 +44,10 @@ function renderModels(status) {
     } else {
       const p = document.createElement("p");
       p.className = "missing";
-      p.textContent = "Chưa tải file mô hình lên máy chủ.";
+      const reason = m.configs[0].reason || "";
+      p.textContent = reason.startsWith("FileNotFoundError")
+        ? "Chưa có file mô hình trên máy chủ."
+        : `Lỗi khi nạp mô hình: ${reason}`;
       row.appendChild(p);
     }
     box.appendChild(row);
