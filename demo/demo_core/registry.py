@@ -1,6 +1,8 @@
 """Danh sách mô hình, cấu hình và nạp tất cả khi trang web khởi động.
 
-Điểm trên tập test lấy từ thư mục results/ của repo nhóm, chỉ để hiển thị.
+Điểm trên tập test (chỉ để hiển thị): TF-IDF và BiLSTM lấy từ thư mục results/ của nhóm.
+PhoBERT trên web là lần huấn luyện lại của người C (lần trong báo cáo không còn lưu checkpoint),
+nên hiện điểm test của chính các checkpoint này (C cung cấp), kèm điểm trong báo cáo để đối chiếu.
 Mô hình nào thiếu file thì được đánh dấu "chưa có" và trang web vẫn chạy.
 """
 
@@ -60,11 +62,11 @@ MODELS = [
         "idea": "Mô hình đã học sẵn khoảng 20GB tiếng Việt, được tinh chỉnh thêm cho bài toán này.",
         "configs": [
             {"id": "segmented_sqrt_inv", "label": "Có tách từ + trọng số lớp sqrt_inv", "column": "segmented",
-             "dir": "phobert/segmented_sqrt_inv", "acc": 0.9397, "macro_f1": 0.8392},
+             "dir": "phobert/segmented_sqrt_inv", "acc": None, "macro_f1": 0.8262, "report_macro_f1": 0.8392},
             {"id": "segmented", "label": "Có tách từ", "column": "segmented",
              "dir": "phobert/segmented", "acc": 0.9390, "macro_f1": 0.8237},
             {"id": "raw", "label": "Không tách từ", "column": "clean",
-             "dir": "phobert/raw", "acc": 0.9239, "macro_f1": 0.8056},
+             "dir": "phobert/raw", "acc": None, "macro_f1": 0.8143, "report_macro_f1": 0.8056},
         ],
     },
 ]
@@ -160,7 +162,8 @@ class Registry:
             key = (model["id"], cfg["id"])
             item = {"model": model["id"], "model_name": model["name"], "owner": model["owner"],
                     "config": cfg["id"], "config_label": cfg["label"], "column": cfg["column"],
-                    "test_macro_f1": cfg["macro_f1"], "test_acc": cfg["acc"]}
+                    "test_macro_f1": cfg["macro_f1"], "test_acc": cfg["acc"],
+                    "report_macro_f1": cfg.get("report_macro_f1")}
             if key not in self.predictors:
                 item.update({"ready": False, "reason": self.status[key]["reason"]})
                 results.append(item)

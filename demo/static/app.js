@@ -106,7 +106,7 @@ function renderResult(r) {
     <div class="result-top">
       <div>
         <h3 class="result-name">${escapeHtml(r.model_name)} <span class="model-owner">${escapeHtml(r.owner)}</span></h3>
-        <p class="result-meta">${escapeHtml(r.config_label)}. Đầu vào: ${usedText}. Macro-F1 trên test: ${fmtF1(r.test_macro_f1)}. Chạy trong ${r.ms} ms.</p>
+        <p class="result-meta">${escapeHtml(r.config_label)}. Đầu vào: ${usedText}. Macro-F1 trên test: ${fmtF1(r.test_macro_f1)}${r.report_macro_f1 ? ` (báo cáo: ${fmtF1(r.report_macro_f1)}, lần huấn luyện trước)` : ""}. Chạy trong ${r.ms} ms.</p>
       </div>
       <div><span class="label-pill ${r.label}">${LABEL_VI[r.label]}</span>${mark}</div>
     </div>
