@@ -208,3 +208,118 @@ python -m src.phobert.predict --checkpoint models/phobert_segmented --text "gi�
 python -m unittest discover -s tests/phobert -v
 ```
 
+## BiLSTM + FastText
+
+Phần này phân loại cảm xúc câu tiếng Việt bằng BiLSTM hai chiều với vector FastText tiếng Việt. Thực nghiệm đánh giá ảnh hưởng của biểu diễn đầu vào có hoặc không tách từ trên cùng các split UIT-VSFC.
+
+### Cấu hình dữ liệu
+
+| Cấu hình | Cột văn bản | Mức biểu diễn |
+|---|---|---|
+| E1 | `clean_sentence` | Mức tiếng, chưa tách từ |
+| E2 | `segmented_sentence` | Mức từ, đã tách bằng VnCoreNLP; các thành phần từ ghép nối bằng `_` |
+
+Cả hai cấu hình dùng `data/train_segmented.csv`, `data/dev_segmented.csv` và `data/test_segmented.csv` theo đúng split gốc. Nhãn `sentiment` giữ nguyên các ID `0 = negative`, `1 = neutral`, `2 = positive`. Vocabulary được fit độc lập trên văn bản Train của từng cấu hình; Dev và Test chỉ được dùng cho validation và đánh giá. `id` chỉ dùng để truy vết/đối chiếu dòng, còn `topic` không được đưa vào mô hình.
+
+Nhóm đã chấp thuận giữ nguyên 26 dòng Train/Test có processed text trùng nhau. Cả E1 và E2 đều công khai overlap này trong báo cáo; không dòng nào bị xóa hoặc chuyển split. Khi chạy runner trên các CSV hiện tại, phải truyền `--acknowledge-existing-overlap`.
+
+### Kiến trúc và tham số đã dùng
+
+| Thành phần | Giá trị |
+|---|---|
+| Vector khởi tạo | FastText tiếng Việt pretrained `cc.vi.300.bin`, 300 chiều; embedding được khởi tạo từ vector và cập nhật trong quá trình train |
+| OOV | Token không có trong vocabulary Train dùng ID UNK cùng vector subword FastText riêng; không thêm token Dev/Test vào vocabulary |
+| BiLSTM | 1 tầng, hidden size 128 mỗi chiều, bidirectional; input 300 chiều |
+| Pooling / classifier | Packed sequence bỏ qua padding, masked mean pooling trên token hợp lệ, dropout 0.3, Linear `256 → 3` |
+| Loss / optimizer | CrossEntropyLoss / AdamW |
+| Learning rate / weight decay | `0.001` / `0.01` |
+| Batch size / max sequence length | `64` / `128` token |
+| Gradient clipping | Norm `1.0` |
+| Epoch tối đa / patience | `30` / `5` |
+| Chọn checkpoint | Cao nhất theo Dev Macro-F1; Test không tham gia chọn checkpoint |
+| Seed | `42`, `123`, `2026` |
+
+Các tham số kiến trúc và train trên giống nhau giữa E1/E2. Vocabulary được fit riêng nên kích thước khác nhau: E1 `2,486`, E2 `3,649` (tính cả PAD/UNK). Tách từ cũng làm thay đổi ranh giới token, độ dài câu, truncation tại 128 token và tỉ lệ exact-hit/OOV FastText; đây là các yếu tố đi cùng phép ablation.
+
+### Môi trường và FastText
+
+Các dependency của phần này được liệt kê ở cuối `requirements.txt`. Cài trong môi trường Python cô lập để tránh thay đổi môi trường của nhóm:
+
+```powershell
+python -m venv .venv-bilstm
+.\.venv-bilstm\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+```
+
+Mã nguồn đọc binary bằng package `fasttext` do `fasttext-community==0.11.9` cung cấp; không dùng `gensim`. Binary đã kiểm tra là `cc.vi.300.bin`, lấy từ nguồn FastText chính thức: [cc.vi.300.bin.gz](https://dl.fbaipublicfiles.com/fasttext/vectors-crawl/cc.vi.300.bin.gz), được liệt kê tại [fastText crawl vectors](https://fasttext.cc/docs/en/crawl-vectors.html). Archive khoảng 4.50 GB, binary giải nén khoảng 7.24 GB. Giữ cả hai bên ngoài repository; đường dẫn được truyền bằng `--fasttext`, ví dụ thông qua biến môi trường `$env:FASTTEXT_BIN`. Không cần tải lại nếu binary local còn nguyên và SHA-256 khớp báo cáo `docs/toan/FASTTEXT_INTEGRATION_REPORT.md`.
+
+Runner mặc định dùng CUDA nếu PyTorch báo CUDA khả dụng; có thể chọn `--device cpu` hoặc `--device cuda`. Cấu hình CUDA đã được xác minh trên máy thực nghiệm, nhưng người chạy cần cài build PyTorch phù hợp với driver GPU của máy mình. Checkpoint và output phải đặt ngoài repository qua `--output-dir`; runner từ chối lưu checkpoint trong Git worktree.
+
+### Lệnh đã xác minh
+
+Chạy từ thư mục gốc repository. Các biến `FASTTEXT_BIN` và `BILSTM_OUTPUT_DIR` phải trỏ tới binary FastText và thư mục output nằm ngoài repository. Runner dùng mặc định ba file CSV dưới `data/`.
+
+Kiểm tra CLI và chạy kiểm thử đơn vị:
+
+```powershell
+python -m src.bilstm.run_ablation --help
+python -m pytest tests/bilstm -q
+```
+
+Kiểm tra dữ liệu, FastText và cấu hình E1/E2 mà không train:
+
+```powershell
+python -m src.bilstm.run_ablation --fasttext "$env:FASTTEXT_BIN" --output-dir "$env:BILSTM_OUTPUT_DIR" --device cuda --acknowledge-existing-overlap --preflight-only
+```
+
+Runner hiện hỗ trợ huấn luyện E1 và E2 trong cùng lượt. Có thể chạy một seed hoặc cả ba seed; không có cờ CLI để chỉ chạy riêng E1/E2, không có chế độ train subset/một epoch smoke riêng, và chưa có CLI inference/evaluate độc lập từ checkpoint. `--preflight-only` chỉ kiểm tra tiền điều kiện, không phải smoke training. Lệnh chạy đầy đủ ba seed theo protocol đã lưu là:
+
+```powershell
+python -m src.bilstm.run_ablation --fasttext "$env:FASTTEXT_BIN" --output-dir "$env:BILSTM_OUTPUT_DIR" --batch-size 64 --seeds 42 123 2026 --device cuda --acknowledge-existing-overlap
+```
+
+Đây là lệnh huấn luyện đầy đủ, không chạy trong quá trình chỉ kiểm tra/tái lập báo cáo. Không dùng Test để chọn checkpoint. Mở `notebooks/bilstm_analysis.ipynb` trong Jupyter để chạy notebook phân tích; notebook chỉ đọc artifacts, không cần GPU, checkpoint hoặc FastText.
+
+### Kết quả đã lưu
+
+Các chỉ số dưới đây được đọc từ `results/bilstm/seed_{42,123,2026}/metrics.json` và đối chiếu với `multi_seed_metrics.csv` cùng `multi_seed_summary.json`. Test Macro-Precision/Recall là macro-average; F1 Neutral là F1 của lớp neutral. Điểm Dev Macro-F1 là tiêu chí chọn epoch.
+
+| Cấu hình | Seed | Best epoch | Dev Macro-F1 | Test Accuracy | Test Macro-Precision | Test Macro-Recall | Test Macro-F1 | Test F1 Neutral |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| E1 | 42 | 8 | 0.7978 | 0.8926 | 0.7651 | 0.7449 | 0.7539 | 0.4300 |
+| E1 | 123 | 8 | 0.8047 | 0.9018 | 0.8153 | 0.7307 | 0.7565 | 0.4269 |
+| E1 | 2026 | 7 | 0.8170 | 0.8980 | 0.7823 | 0.7396 | 0.7563 | 0.4296 |
+| E2 | 42 | 21 | 0.7946 | 0.8913 | 0.7635 | 0.7234 | 0.7384 | 0.3857 |
+| E2 | 123 | 13 | 0.7926 | 0.8929 | 0.7681 | 0.7122 | 0.7301 | 0.3588 |
+| E2 | 2026 | 6 | 0.7906 | 0.8970 | 0.7938 | 0.7181 | 0.7411 | 0.3874 |
+
+| Cấu hình | Test Accuracy, mean ± sample SD | Test Macro-F1, mean ± sample SD |
+|---|---:|---:|
+| E1 | 0.8975 ± 0.0046 | 0.7556 ± 0.0015 |
+| E2 | 0.8938 ± 0.0029 | 0.7365 ± 0.0057 |
+
+Độ lệch chuẩn là sample standard deviation (`ddof=1`), như trong `multi_seed_summary.json`. E1 đạt Macro-F1 cao hơn E2 trong cả ba seed; chênh lệch trung bình Test Macro-F1 là khoảng `0.0190`. Đây là mô tả trên một split và ba seed, không phải kiểm định ý nghĩa thống kê. Neutral có support Test `167`, thấp hơn nhiều so với negative `1,409` và positive `1,590`; F1 Neutral thấp hơn hai lớp còn lại ở cả sáu lượt chạy. Không thể quy toàn bộ khác biệt E1/E2 riêng cho thao tác tách từ vì các đặc tính vocabulary/OOV/độ dài cũng thay đổi.
+
+Seed đại diện nếu cần chọn một cấu hình theo quy tắc Dev Macro-F1 là E1 seed `2026` (0.8170) và E2 seed `42` (0.7946). Các file dự đoán segmented hiện có theo từng seed được xuất từ E2; file đại diện `results/bilstm/bilstm_segmented_test_predictions.csv` thuộc E2 seed `42`, chọn theo Dev Macro-F1, không chọn theo Test. Các xác suất trong file là dự đoán thực tế; confidence là xác suất lớp được chọn, không đồng nghĩa với xác suất dự đoán đúng đã hiệu chỉnh.
+
+Trong cả sáu training curve, Train loss giảm trong khi Dev loss tại cuối lượt dừng cao hơn Dev loss ở Best Epoch; đây là dấu hiệu phù hợp với overfitting và lý do cần early stopping. Với file dự đoán đại diện E2 seed 42, có 344/3,166 dòng sai; 226 dòng sai có confidence từ 0.90 trở lên. Con số này mô tả confidence thô, không phải xác suất lỗi đã hiệu chỉnh. Các câu ví dụ không được sao chép vào README; xem file prediction để truy vết từng dòng.
+
+### Checkpoint và tài nguyên tái lập
+
+Checkpoint `e1_best.pt` và `e2_best.pt` của seed 42 tương ứng E1 và E2; mỗi checkpoint được chọn theo Dev Macro-F1. Sáu checkpoint của ba seed hiện được lưu ở local ngoài repository, không được phân phối qua Git. Checkpoint chứa model state và metadata chọn checkpoint, không chứa vocabulary/token-ID mapping, FastText binary hoặc dữ liệu. Để tái lập inference cần checkpoint tương ứng, cùng kiến trúc, split Train để deterministic fit lại vocabulary riêng của view, đúng tiền xử lý, FastText binary cùng phiên bản và OOV subword lookup. Mã hiện tại chưa cung cấp lệnh standalone để load checkpoint và xuất dự đoán mới.
+
+### Artifacts BiLSTM
+
+| Artifact | Nội dung |
+|---|---|
+| `results/bilstm/multi_seed_metrics.csv` | Test Accuracy/Macro-F1 và Best Epoch/Dev Macro-F1 của sáu lượt E1/E2 |
+| `results/bilstm/multi_seed_summary.json` | Mean và sample SD (`ddof=1`) theo cấu hình trên ba seed |
+| `results/bilstm/seed_{42,123,2026}/metrics.json` | Metrics Test, per-class, confusion matrix, overlap và training history cho từng seed |
+| `results/bilstm/seed_{42,123,2026}/e{1,2}_training_curves.csv` | Train/Dev loss và Dev Macro-F1 theo epoch; log hiện không có Dev Accuracy theo epoch |
+| `results/bilstm/seed_{42,123,2026}/e{1,2}_confusion_matrix.csv` | Ma trận nhầm lẫn theo thứ tự negative, neutral, positive |
+| `results/bilstm/bilstm_segmented_test_predictions.csv` | Dự đoán segmented đại diện E2 seed 42 |
+| `results/bilstm/seed_{42,123,2026}/bilstm_segmented_test_predictions.csv` | Dự đoán segmented E2 theo từng seed |
+| `notebooks/bilstm_analysis.ipynb` | Phân tích dữ liệu, train curves, multi-seed metrics, confusion matrices, per-class metrics và confidence |
+| `report/figures/bilstm/` | 10 biểu đồ báo cáo, mỗi biểu đồ PNG 300 DPI và SVG; danh mục nằm trong `report/figures/bilstm/README.md` |
+
+Notebook đọc các CSV/JSON trong `results/bilstm/` cùng các split trong `data/`; nó không train lại và không tạo xác suất thay thế. Training curve không lưu Dev Accuracy theo epoch nên không có biểu đồ/chỉ số này. Chi tiết protocol, môi trường, giới hạn, phân tích lỗi và ablation xem trong `docs/toan/`.
