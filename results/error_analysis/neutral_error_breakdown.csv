@@ -1,4 +1,4 @@
 model,total_neutral,pred_negative,pred_neutral_correct,pred_positive,pct_to_negative,pct_correct_recall,pct_to_positive
 TF-IDF + LR,167,51,61,55,30.54,36.53,32.93
 BiLSTM,167,50,54,63,29.94,32.34,37.72
-PhoBERT (sqrt_inv),167,29,91,47,17.37,54.49,28.14
+PhoBERT,167,29,91,47,17.37,54.49,28.14

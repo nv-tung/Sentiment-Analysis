@@ -1,10 +1,10 @@
 candidate_group,n_samples,model,correct,errors,accuracy
 all_candidates,55,TF-IDF + LR,42,13,76.36
 all_candidates,55,BiLSTM,51,4,92.73
-all_candidates,55,PhoBERT (sqrt_inv),52,3,94.55
+all_candidates,55,PhoBERT,52,3,94.55
 neg_with_pos_cue,40,TF-IDF + LR,33,7,82.5
 neg_with_pos_cue,40,BiLSTM,39,1,97.5
-neg_with_pos_cue,40,PhoBERT (sqrt_inv),40,0,100.0
+neg_with_pos_cue,40,PhoBERT,40,0,100.0
 pos_with_neg_cue,15,TF-IDF + LR,9,6,60.0
 pos_with_neg_cue,15,BiLSTM,12,3,80.0
-pos_with_neg_cue,15,PhoBERT (sqrt_inv),12,3,80.0
+pos_with_neg_cue,15,PhoBERT,12,3,80.0

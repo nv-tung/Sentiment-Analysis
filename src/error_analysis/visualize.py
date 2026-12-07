@@ -205,7 +205,7 @@ def _merge_bpe_attention(tokens: list[str], weights: np.ndarray) -> tuple[list[s
 
 def plot_phobert_attention(
     samples: list[dict[str, Any]],
-    model_dir: str | Path = "models/phobert_segmented/checkpoint-1429",
+    model_dir: str | Path = "models/phobert_segmented/checkpoint-716",
     tokenizer_name: str = "vinai/phobert-base",
     out_path: str | Path = "results/error_analysis/figures/phobert_attention_cases.png",
 ) -> Path:
