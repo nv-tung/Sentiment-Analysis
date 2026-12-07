@@ -1,0 +1,2 @@
+epoch,train_loss,dev_loss,dev_accuracy,dev_macro_f1,dev_f1_neutral,lr
+1.0,,0.24226869642734528,0.9475679090334808,0.8377595368180889,0.591304347826087,
