@@ -178,35 +178,6 @@ pip install -r requirements.txt
 `py_vncorenlp` cần Java. Mô hình VnCoreNLP tải về thư mục `vncorenlp_fresh/` (đã bỏ qua trong git).
 Mỗi phiên Python chỉ khởi động VnCoreNLP được một lần; nếu gặp lỗi `VM is already running`, hãy khởi động lại phiên rồi chạy lại.
 
-## PhoBERT (`vinai/phobert-base`)
-
-Mã nguồn nằm trong `src/phobert/` (tương thích trực tiếp với `src/evaluate.py`):
-
-- Chạy cả 2 chế độ **có tách từ** (`phobert_segmented`) và **không tách từ** (`phobert_raw`):
-
-```bash
-python -m src.phobert.run_experiments --modes segmented raw --epochs 5 --batch-size 32 --lr 2e-5
-```
-
-- Chạy riêng một cấu hình (ví dụ thử class weights `sqrt_inv` cho lớp `neutral`):
-
-```bash
-python -m src.phobert.train --mode segmented --class-weight-mode sqrt_inv
-```
-
-- Dự đoán câu đơn (trả về nhãn kèm xác suất 3 lớp) từ checkpoint đã lưu:
-
-```bash
-python -m src.phobert.predict --checkpoint models/phobert_segmented --text "giảng_viên dạy rất nhiệt_tình"
-```
-
-- Hoặc chạy trên Google Colab T4 GPU bằng notebook `notebooks/phobert_experiments.ipynb`.
-- Kết quả chuẩn hóa lưu ở `results/phobert_*_metrics.json` & `results/phobert_*_cm.png`; dự đoán chi tiết từng câu lưu ở `results/phobert/phobert_*_test_predictions.csv`; log huấn luyện (TensorBoard + CSV) lưu ở `logs/phobert_*/`.
-- Chạy unit test offline cho PhoBERT:
-
-```bash
-python -m unittest discover -s tests/phobert -v
-```
 
 ## BiLSTM + FastText
 
@@ -323,3 +294,174 @@ Checkpoint `e1_best.pt` và `e2_best.pt` của seed 42 tương ứng E1 và E2; 
 | `report/figures/bilstm/` | 10 biểu đồ báo cáo, mỗi biểu đồ PNG 300 DPI và SVG; danh mục nằm trong `report/figures/bilstm/README.md` |
 
 Notebook đọc các CSV/JSON trong `results/bilstm/` cùng các split trong `data/`; nó không train lại và không tạo xác suất thay thế. Training curve không lưu Dev Accuracy theo epoch nên không có biểu đồ/chỉ số này. Chi tiết protocol, môi trường, giới hạn, phân tích lỗi và ablation xem trong `docs/toan/`.
+
+
+## PhoBERT
+
+Phần này fine-tune mô hình ngôn ngữ tiền huấn luyện tiếng Việt `vinai/phobert-base` cho bài toán phân loại cảm xúc 3 lớp trên UIT-VSFC, đánh giá ảnh hưởng của tách từ đầu vào (`clean_sentence` so với `segmented_sentence`) và phương án cân bằng lớp (`class_weight_mode`).
+
+### Cấu hình dữ liệu
+
+| Cấu hình | Cột văn bản | Mức biểu diễn |
+|---|---|---|
+| `raw` | `clean_sentence` | Văn bản đã làm sạch, chưa tách từ |
+| `segmented` | `segmented_sentence` | Văn bản đã làm sạch và tách từ bằng VnCoreNLP; từ ghép nối bằng `_` |
+
+Cả hai cấu hình sử dụng đúng split gốc `data/train_segmented.csv` (11.426 câu), `data/dev_segmented.csv` (1.583 câu) và `data/test_segmented.csv` (3.166 câu) với nhãn `0 = negative`, `1 = neutral`, `2 = positive`. Tập Test không tham gia vào quá trình chọn checkpoint hoặc điều chỉnh siêu tham số.
+
+### Kiến trúc và tham số huấn luyện
+
+| Thành phần | Giá trị mặc định trong code (`src/phobert/train.py`) |
+|---|---|
+| Mô hình nền | `vinai/phobert-base` (`AutoModelForSequenceClassification`, `num_labels = 3`) |
+| Tokenizer | `AutoTokenizer` của `vinai/phobert-base` (ưu tiên fast tokenizer, fallback slow tokenizer) |
+| Độ dài chuỗi tối đa (`max_length`) | `256` token (padding động theo batch) |
+| Batch size (train / eval) | `32` / `64` |
+| Optimizer / Weight decay | AdamW (HuggingFace `Trainer`) / `0.01` |
+| Learning rate / Warmup ratio | `2e-5` / `0.1` |
+| Gradient clipping (`max_grad_norm`) | `1.0` |
+| Epoch tối đa / Early stopping patience | `5` / `2` |
+| Mixed precision (`use_amp`) | `True` (bật `fp16` khi chạy trên CUDA) |
+| Chọn checkpoint tốt nhất | Cao nhất theo Dev `macro_f1` (`load_best_model_at_end = True`) |
+| Cân bằng lớp (`class_weight_mode`) | `none` (mặc định) hoặc `sqrt_inv` (`WeightedTrainer` với `1 / sqrt(count)` chuẩn hóa) |
+| Seed | `42` |
+
+### Lệnh chạy huấn luyện và suy luận
+
+Chạy từ thư mục gốc repository (khuyến nghị chạy trên GPU CUDA hoặc qua notebook `notebooks/run_phobert.ipynb` trên Kaggle/Colab):
+
+```powershell
+# Kiểm thử unit test cho pipeline PhoBERT
+python -m pytest tests/phobert -q
+
+# Chạy cả 2 thí nghiệm segmented vs raw (mặc định class_weight_mode=none)
+python -m src.phobert.run_experiments --modes segmented raw --epochs 5 --batch-size 32 --lr 2e-5 --max-length 256 --patience 2 --seed 42
+
+# Huấn luyện một cấu hình đơn lẻ (ví dụ bật class_weight_mode=sqrt_inv)
+python -m src.phobert.train --mode segmented --class-weight-mode sqrt_inv --epochs 5 --batch-size 32 --lr 2e-5 --max-length 256 --patience 2 --seed 42
+
+# Suy luận từ checkpoint đã lưu (1 câu hoặc file CSV)
+python -m src.phobert.predict --checkpoint models/phobert_segmented --text "giảng_viên dạy rất dễ_hiểu"
+python -m src.phobert.predict --checkpoint models/phobert_segmented --input-csv data/test_segmented.csv --text-column segmented_sentence --output-csv results/phobert/batch_predictions.csv
+```
+
+
+### Kết quả thực nghiệm (tập Test, N = 3.166)
+
+Các chỉ số dưới đây được trích xuất từ `results/kaggle/` (`class_weight_mode = none`, chạy trên GPU CUDA) và `results/kaggle_class_weight_sqrt_inv/` (`class_weight_mode = sqrt_inv`, chạy trên GPU CUDA); Macro-Precision và Macro-Recall được tính trực tiếp từ các file `*_test_predictions.csv` tương ứng:
+
+| Cấu hình | `class_weight_mode` | Best epoch | Dev Macro-F1 | Test Accuracy | Macro-Precision | Macro-Recall | Test Macro-F1 | Test F1 Neutral |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| `phobert_raw` (`clean_sentence`) | `none` | 2 | 0.8437 | 0.9239 | 0.8259 | 0.7910 | 0.8056 | 0.5302 |
+| `phobert_segmented` (`segmented_sentence`) | `none` | 2 | 0.8598 | 0.9390 | 0.8720 | 0.7960 | 0.8237 | 0.5588 |
+| `phobert_segmented` (`segmented_sentence`) | `sqrt_inv` | 2 | 0.8708 | 0.9397 | 0.8604 | 0.8229 | 0.8392 | 0.6047 |
+
+
+Nhận xét:
+- **Ảnh hưởng của tách từ:** Ở cấu hình mặc định (`none`), `phobert_segmented` vượt `phobert_raw` rõ rệt trên cả Test Accuracy (`0.9390` so với `0.9239`, +0.0152) và Test Macro-F1 (`0.8237` so với `0.8056`, +0.0181). Điều này phù hợp với thiết kế của `vinai/phobert-base` vốn được tiền huấn luyện trên kho ngữ liệu tiếng Việt đã tách từ bằng VnCoreNLP.
+- **Ảnh hưởng của `sqrt_inv`:** Áp dụng trọng số lớp `sqrt_inv` giúp cải thiện mạnh lớp thiểu số `neutral` (F1 Neutral tăng từ `0.5588` lên `0.6047`, Macro-Recall tăng từ `0.7960` lên `0.8229`), đưa Test Macro-F1 lên `0.8392`.
+- **So sánh với baseline:** PhoBERT (`0.8392` Macro-F1) vượt xa cả baseline TF-IDF + Logistic Regression (`0.7258` ở phần baseline CV / `0.7242` ở biến thể `raw_uni`) và BiLSTM + FastText (`0.7556` trung bình 3 seed ở E1 / `0.7384` ở E2 seed 42).
+
+### Artifacts PhoBERT
+
+| Artifact | Nội dung |
+|---|---|
+| `results/kaggle/phobert_segmented_metrics.json`, `phobert_raw_metrics.json` | Chỉ số đánh giá chuẩn từ `src/evaluate.py` (`class_weight_mode=none`) |
+| `results/kaggle/phobert_segmented_cm.png`, `phobert_raw_cm.png` | Ma trận nhầm lẫn trên tập Test (`class_weight_mode=none`) |
+| `results/kaggle/phobert/phobert_segmentation_comparison.csv` | Bảng so sánh `segmented` vs `raw` |
+| `results/kaggle/phobert/phobert_*_{dev,test}_predictions.csv` | Dự đoán và xác suất 3 lớp từng câu cho Dev/Test (`none`) |
+| `results/kaggle/phobert/phobert_*_run_summary.json` | Cấu hình, best epoch, Dev/Test metrics và đường dẫn artifact (`none`) |
+| `results/kaggle_class_weight_sqrt_inv/...` | Bộ artifact tương ứng cho lần chạy `class_weight_mode=sqrt_inv` (bản `phobert_segmented` dùng làm đại diện phân tích lỗi) |
+| `results/local/phobert/` | Artifact chạy thử nghiệm 1 epoch trên CPU |
+| `notebooks/run_phobert.ipynb` | Notebook chạy thực nghiệm PhoBERT trên Kaggle/Colab |
+| `models/phobert_*/` (local, bị ignore bởi Git) | Checkpoint mô hình và tokenizer; **không đưa lên Git** |
+
+
+## Phân tích lỗi & Trực quan hóa (3 mô hình)
+
+Phần này tổng hợp và đối chiếu dự đoán trên toàn bộ **3.166 câu tập Test** của UIT-VSFC theo đúng mã câu `id` từ 3 mô hình đại diện:
+1. **TF-IDF + LR:** cột `pred_raw_uni` trong `results/tfidf_lr_test_predictions.csv`.
+2. **BiLSTM:** `results/bilstm/bilstm_segmented_test_predictions.csv` (E2 seed 42).
+3. **PhoBERT:** `results/kaggle_class_weight_sqrt_inv/phobert/phobert_segmented_test_predictions.csv` (`sqrt_inv`).
+
+### So sánh tổng quan 3 mô hình (`model_comparison_metrics.csv`)
+
+| Mô hình | Accuracy | Macro-F1 | Weighted-F1 | F1 Negative | F1 Neutral | F1 Positive |
+|---|---:|---:|---:|---:|---:|---:|
+| TF-IDF + LR | 0.8661 | 0.7242 | 0.8643 | 0.8823 | 0.3923 | 0.8979 |
+| BiLSTM | 0.8913 | 0.7384 | 0.8868 | 0.9138 | 0.3857 | 0.9155 |
+| PhoBERT | 0.9397 | 0.8392 | 0.9378 | 0.9568 | 0.6047 | 0.9561 |
+
+### Thống kê 5 nhóm giao/hợp dự đoán (`error_intersection_summary.csv`)
+
+| Nhóm | Mô tả | Số câu | Tỷ lệ (%) |
+|---|---|---:|---:|
+| `all_correct` | Cả 3 mô hình đều đúng | 2.603 | 82.22% |
+| `phobert_only_correct` | PhoBERT đúng, TF-IDF & BiLSTM đều sai | 112 | 3.54% |
+| `phobert_plus_one_correct` | PhoBERT đúng + 1 trong 2 mô hình kia đúng | 260 | 8.21% |
+| `phobert_wrong_ab_correct` | PhoBERT sai, TF-IDF hoặc BiLSTM đúng | 65 | 2.05% |
+| `all_wrong` | Cả 3 mô hình đều sai | 126 | 3.98% |
+
+Trong 3.166 câu Test, PhoBERT trả lời đúng 2.975 câu (93,97%), trong đó có **112 câu** mà cả TF-IDF + LR và BiLSTM đều dự đoán sai; ngược lại chỉ có **65 câu** PhoBERT sai nhưng ít nhất một trong hai mô hình còn lại đúng, và **126 câu** cả ba mô hình cùng sai.
+
+### Phân tích chi tiết lớp `neutral` (167 mẫu, `neutral_error_breakdown.csv`)
+
+| Mô hình | Tổng `neutral` | Nhầm sang `negative` | Đúng `neutral` (Recall) | Nhầm sang `positive` |
+|---|---:|---:|---:|---:|
+| TF-IDF + LR | 167 | 51 (30.54%) | 61 (36.53%) | 55 (32.93%) |
+| BiLSTM | 167 | 50 (29.94%) | 54 (32.34%) | 63 (37.72%) |
+| PhoBERT | 167 | 29 (17.37%) | 91 (54.49%) | 47 (28.14%) |
+
+Lớp `neutral` là nguồn lỗi lớn nhất ở cả 3 mô hình: TF-IDF + LR và BiLSTM có xu hướng phân tán dự đoán `neutral` sang `negative` (~30%) và `positive` (~33–38%). PhoBERT nâng recall lớp `neutral` lên **54,49%** (91/167 câu), tuy nhiên vẫn còn 76 câu bị nhầm (47 câu sang `positive`, 29 câu sang `negative`, được lưu chi tiết tại `results/error_analysis/neutral_phobert_missed.csv`).
+
+### Phân tích nhóm câu phủ định / từ khóa trái chiều (`sarcasm_model_performance.csv`)
+
+Các câu chứa tín hiệu từ khóa trái chiều với nhãn thật (tổng 55 câu trong tập Test) được tách thành 2 nhóm:
+
+| Nhóm | Số mẫu | TF-IDF + LR (đúng / acc) | BiLSTM (đúng / acc) | PhoBERT (đúng / acc) |
+|---|---:|---:|---:|---:|
+| `all_candidates` (tổng hợp) | 55 | 42 (76.36%) | 51 (92.73%) | 52 (94.55%) |
+| `neg_with_pos_cue` (nhãn `negative` chứa từ khóa tích cực) | 40 | 33 (82.50%) | 39 (97.50%) | 40 (100.00%) |
+| `pos_with_neg_cue` (nhãn `positive` chứa từ khóa tiêu cực) | 15 | 9 (60.00%) | 12 (80.00%) | 12 (80.00%) |
+
+TF-IDF + LR dễ bị đánh lừa khi câu mang từ khóa trái chiều (chỉ đạt 76,36% trên toàn nhóm và 60,00% ở `pos_with_neg_cue`). Các mô hình ngữ cảnh xử lý tốt hơn rõ rệt: PhoBERT đạt **100,00%** (40/40) trên nhóm `neg_with_pos_cue` và **94,55%** (52/55) trên toàn bộ 55 câu.
+
+### Chạy lại phân tích lỗi & trực quan hóa
+
+Mở và chạy toàn bộ `notebooks/error_analysis.ipynb`, hoặc gọi trực tiếp package `src.error_analysis` từ thư mục gốc repository:
+
+```python
+import sys
+sys.path.append("src")
+from error_analysis import load_merged_predictions, run_full_analysis, generate_all_figures
+
+df = load_merged_predictions()
+analysis_res = run_full_analysis(df, out_dir="results/error_analysis")
+generate_all_figures(
+    df,
+    analysis_res,
+    figures_dir="results/error_analysis/figures",
+    model_dir="models/phobert_segmented/checkpoint-1429",
+)
+```
+
+*(Lưu ý: 3 biểu đồ đầu được tạo hoàn toàn từ các file CSV dự đoán; riêng `phobert_attention_cases.png` yêu cầu có sẵn checkpoint local tại `model_dir` để trích xuất trọng số attention lớp cuối `[CLS]`, nếu không có sẽ được bỏ qua tự động.)*
+
+### Artifacts phân tích lỗi & trực quan hóa
+
+| Artifact | Nội dung |
+|---|---|
+| `results/error_analysis/model_comparison_metrics.csv` | Bảng tổng hợp Accuracy, Macro-F1, Weighted-F1 và F1 từng lớp của 3 mô hình |
+| `results/error_analysis/error_intersection_summary.csv` | Thống kê số lượng và tỷ lệ 5 nhóm giao/hợp dự đoán trên 3.166 câu Test |
+| `results/error_analysis/err_phobert_only_correct.csv` | 112 câu chỉ PhoBERT đúng, TF-IDF và BiLSTM đều sai |
+| `results/error_analysis/err_phobert_wrong_ab_correct.csv` | 65 câu PhoBERT sai nhưng TF-IDF hoặc BiLSTM đúng |
+| `results/error_analysis/err_all_models_wrong.csv` | 126 câu cả 3 mô hình đều dự đoán sai |
+| `results/error_analysis/neutral_error_breakdown.csv` | Phân bố dự đoán của 3 mô hình trên 167 câu lớp `neutral` |
+| `results/error_analysis/neutral_phobert_missed.csv` | 76 câu `neutral` mà PhoBERT dự đoán nhầm |
+| `results/error_analysis/sarcasm_candidates.csv` | Danh sách 55 câu có từ khóa trái chiều kèm dự đoán 3 mô hình |
+| `results/error_analysis/sarcasm_model_performance.csv` | Độ chính xác của 3 mô hình theo từng nhóm từ khóa trái chiều |
+| `results/error_analysis/figures/confusion_matrices_3models.png` | Ma trận nhầm lẫn chuẩn hóa cạnh nhau của 3 mô hình |
+| `results/error_analysis/figures/f1_per_class_comparison.png` | Biểu đồ cột nhóm so sánh F1 từng lớp và Macro-F1 giữa 3 mô hình |
+| `results/error_analysis/figures/neutral_confusion_breakdown.png` | Biểu đồ phân tích hướng nhầm lẫn của 3 mô hình trên lớp `neutral` |
+| `results/error_analysis/figures/phobert_attention_cases.png` | Trọng số attention lớp cuối `[CLS]` của PhoBERT trên 6 câu tiêu biểu |
+| `notebooks/error_analysis.ipynb` | Notebook chạy lại toàn bộ phân tích lỗi và xuất biểu đồ |
